@@ -4,11 +4,14 @@ project.group = 'com.badlogicgames.gdx-controllers'
 
 android {
 
-    compileSdk 37
+    namespace 'com.badlogic.gdx.controllers.android'
+
+    // API 37 ships as android-37.0 and needs AGP 9.1+; AGP 8.13 tops out at API 36.1.
+    compileSdk 36
 
     defaultConfig {
         minSdk 24
-        targetSdk 37
+        targetSdk 36
     }
 
     sourceSets {
