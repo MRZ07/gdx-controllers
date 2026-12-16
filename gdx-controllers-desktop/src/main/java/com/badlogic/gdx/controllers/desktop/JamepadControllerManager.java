@@ -18,9 +18,9 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
 
     private static boolean nativeLibInitialized = false;
     private static com.studiohartman.jamepad.ControllerManager controllerManager;
+    private static JamepadShutdownHook shutdownHook;
 
     private final CompositeControllerListener compositeListener = new CompositeControllerListener();
-    private JamepadControllerMonitor monitor;
 
     public JamepadControllerManager() {
         compositeListener.addListener(new ManageControllers());
@@ -33,10 +33,11 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
             controllerManager = new com.studiohartman.jamepad.ControllerManager(jamepadConfiguration);
             controllerManager.initSDLGamepad();
 
-            monitor = new JamepadControllerMonitor(controllerManager, compositeListener);
+            JamepadControllerMonitor monitor = new JamepadControllerMonitor(controllerManager, compositeListener);
             monitor.start();
 
-            Gdx.app.addLifecycleListener(new JamepadShutdownHook(controllerManager, monitor));
+            shutdownHook = new JamepadShutdownHook(controllerManager, monitor);
+            Gdx.app.addLifecycleListener(shutdownHook);
 
             nativeLibInitialized = true;
         }
@@ -65,13 +66,15 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
         compositeListener.addListener(new ManageControllers());
     }
 
+    /**
+     * Stops the polling thread and quits SDL, once. A second manager instance does not own the shared native state, and the app
+     * lifecycle hook calls the same path, so the work must be idempotent.
+     */
     @Override
     public void dispose() {
-        if (monitor != null) {
-            monitor.stop();
-            monitor = null;
+        if (shutdownHook != null) {
+            shutdownHook.dispose();
         }
-        controllerManager.quitSDLGamepad();
     }
 
     /**

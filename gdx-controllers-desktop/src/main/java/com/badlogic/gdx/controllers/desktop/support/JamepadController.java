@@ -23,6 +23,13 @@ public class JamepadController implements Controller {
     private static final ControllerButton[] CONTROLLER_BUTTON_VALUES = ControllerButton.values();
     private static final ControllerAxis[] CONTROLLER_AXIS_VALUES = ControllerAxis.values();
 
+    /**
+     * Guards every native Jamepad call. {@link JamepadControllerMonitor} calls {@code ControllerManager.update()} on its polling
+     * thread, which closes and reopens the native controllers, while the application thread reads controller state. Jamepad's
+     * {@code ControllerIndex} does no locking of its own, so an unguarded read can hit a closed native handle during a hotplug.
+     */
+    static final Object NATIVE_LOCK = new Object();
+
     static {
         for (ControllerButton button : CONTROLLER_BUTTON_VALUES) {
             CODE_TO_BUTTON.put(button.ordinal(), button);
@@ -54,29 +61,33 @@ public class JamepadController implements Controller {
 
     @Override
     public boolean getButton(final int buttonCode) {
-        try {
-            ControllerButton button = toButton(buttonCode);
-            return button != null && controllerIndex.isButtonPressed(button);
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
+        synchronized (NATIVE_LOCK) {
+            try {
+                ControllerButton button = toButton(buttonCode);
+                return button != null && controllerIndex.isButtonPressed(button);
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
+            }
+            return false;
         }
-        return false;
     }
 
     @Override
     public float getAxis(final int axisCode) {
-        try {
-            ControllerAxis axis = toAxis(axisCode);
+        synchronized (NATIVE_LOCK) {
+            try {
+                ControllerAxis axis = toAxis(axisCode);
 
-            if (axis == null) {
-                return 0.0f;
-            } else {
-                return controllerIndex.getAxisState(axis);
+                if (axis == null) {
+                    return 0.0f;
+                } else {
+                    return controllerIndex.getAxisState(axis);
+                }
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
             }
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
+            return 0f;
         }
-        return 0f;
     }
 
     private String getInitialName() {
@@ -94,16 +105,20 @@ public class JamepadController implements Controller {
     }
 
     public void setControllerIndex(ControllerIndex controllerIndex) {
-        this.controllerIndex = controllerIndex;
+        synchronized (NATIVE_LOCK) {
+            this.controllerIndex = controllerIndex;
+        }
     }
 
     public void setDisconnected() {
-        if (connected) {
-            connected = false;
-            if (controllerIndex != null) {
-                logger.info("Failed querying controller at index: " + controllerIndex.getIndex());
+        synchronized (NATIVE_LOCK) {
+            if (connected) {
+                connected = false;
+                if (controllerIndex != null) {
+                    logger.info("Failed querying controller at index: " + controllerIndex.getIndex());
+                }
+                compositeControllerListener.disconnected(this);
             }
-            compositeControllerListener.disconnected(this);
         }
     }
 
@@ -178,16 +193,18 @@ public class JamepadController implements Controller {
 
     @Override
     public boolean canVibrate() {
-        if (canVibrate == null) {
-            try {
-                canVibrate = controllerIndex.canVibrate();
-            } catch (ControllerUnpluggedException | NullPointerException e) {
-                setDisconnected();
-                return false;
+        synchronized (NATIVE_LOCK) {
+            if (canVibrate == null) {
+                try {
+                    canVibrate = controllerIndex.canVibrate();
+                } catch (ControllerUnpluggedException | NullPointerException e) {
+                    setDisconnected();
+                    return false;
+                }
             }
-        }
 
-        return canVibrate;
+            return canVibrate;
+        }
     }
 
     @Override
@@ -197,13 +214,15 @@ public class JamepadController implements Controller {
 
     @Override
     public void startVibration(int duration, float strength) {
-        try {
-            if (controllerIndex.doVibration(strength, strength, duration)) {
-                vibrationEndMs = TimeUtils.millis() + duration;
-                canVibrate = true;
+        synchronized (NATIVE_LOCK) {
+            try {
+                if (controllerIndex.doVibration(strength, strength, duration)) {
+                    vibrationEndMs = TimeUtils.millis() + duration;
+                    canVibrate = true;
+                }
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
             }
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
         }
     }
 
@@ -227,20 +246,24 @@ public class JamepadController implements Controller {
 
     @Override
     public int getPlayerIndex() {
-        try {
-            return controllerIndex.getPlayerIndex();
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
-            return PLAYER_IDX_UNSET;
+        synchronized (NATIVE_LOCK) {
+            try {
+                return controllerIndex.getPlayerIndex();
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
+                return PLAYER_IDX_UNSET;
+            }
         }
     }
 
     @Override
     public void setPlayerIndex(int index) {
-        try {
-            controllerIndex.setPlayerIndex(index);
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
+        synchronized (NATIVE_LOCK) {
+            try {
+                controllerIndex.setPlayerIndex(index);
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
+            }
         }
     }
 
@@ -251,43 +274,49 @@ public class JamepadController implements Controller {
 
     @Override
     public int getMaxButtonIndex() {
-        if (maxButtonIndex >= 0) {
+        synchronized (NATIVE_LOCK) {
+            if (maxButtonIndex >= 0) {
+                return maxButtonIndex;
+            }
+
+            maxButtonIndex = CODE_TO_BUTTON.size - 1;
+            try {
+                while (maxButtonIndex > 0 && !controllerIndex.isButtonAvailable(CODE_TO_BUTTON.get(maxButtonIndex))) {
+                    maxButtonIndex--;
+                }
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
+            }
+
             return maxButtonIndex;
         }
-
-        maxButtonIndex = CODE_TO_BUTTON.size - 1;
-        try {
-            while (maxButtonIndex > 0 && !controllerIndex.isButtonAvailable(CODE_TO_BUTTON.get(maxButtonIndex))) {
-                maxButtonIndex--;
-            }
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
-        }
-
-        return maxButtonIndex;
     }
 
     @Override
     public int getAxisCount() {
-        if (axisCount >= 0) {
+        synchronized (NATIVE_LOCK) {
+            if (axisCount >= 0) {
+                return axisCount;
+            }
+
+            axisCount = CODE_TO_AXIS.size;
+            try {
+                while (axisCount > 0 && !controllerIndex.isAxisAvailable(CODE_TO_AXIS.get(axisCount - 1))) {
+                    axisCount--;
+                }
+            } catch (ControllerUnpluggedException | NullPointerException e) {
+                setDisconnected();
+            }
+
             return axisCount;
         }
-
-        axisCount = CODE_TO_AXIS.size;
-        try {
-            while (axisCount > 0 && !controllerIndex.isAxisAvailable(CODE_TO_AXIS.get(axisCount - 1))) {
-                axisCount--;
-            }
-        } catch (ControllerUnpluggedException | NullPointerException e) {
-            setDisconnected();
-        }
-
-        return axisCount;
     }
 
     @Override
     public boolean isConnected() {
-        return connected && controllerIndex.isConnected();
+        synchronized (NATIVE_LOCK) {
+            return connected && controllerIndex != null && controllerIndex.isConnected();
+        }
     }
 
     @Override
@@ -297,24 +326,26 @@ public class JamepadController implements Controller {
 
     @Override
     public ControllerPowerLevel getPowerLevel() {
-        try {
-            switch (controllerIndex.getPowerLevel()) {
-                case POWER_MAX:
-                case POWER_FULL:
-                    return ControllerPowerLevel.POWER_FULL;
-                case POWER_MEDIUM:
-                    return ControllerPowerLevel.POWER_MEDIUM;
-                case POWER_LOW:
-                    return ControllerPowerLevel.POWER_LOW;
-                case POWER_EMPTY:
-                    return ControllerPowerLevel.POWER_EMPTY;
-                case POWER_WIRED:
-                    return ControllerPowerLevel.POWER_WIRED;
-                default:
-                    return ControllerPowerLevel.POWER_UNKNOWN;
+        synchronized (NATIVE_LOCK) {
+            try {
+                switch (controllerIndex.getPowerLevel()) {
+                    case POWER_MAX:
+                    case POWER_FULL:
+                        return ControllerPowerLevel.POWER_FULL;
+                    case POWER_MEDIUM:
+                        return ControllerPowerLevel.POWER_MEDIUM;
+                    case POWER_LOW:
+                        return ControllerPowerLevel.POWER_LOW;
+                    case POWER_EMPTY:
+                        return ControllerPowerLevel.POWER_EMPTY;
+                    case POWER_WIRED:
+                        return ControllerPowerLevel.POWER_WIRED;
+                    default:
+                        return ControllerPowerLevel.POWER_UNKNOWN;
+                }
+            } catch (Throwable t) {
+                return ControllerPowerLevel.POWER_UNKNOWN;
             }
-        } catch (Throwable t) {
-            return ControllerPowerLevel.POWER_UNKNOWN;
         }
     }
 }
