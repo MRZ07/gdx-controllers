@@ -1,7 +1,9 @@
 apply plugin: 'com.android.application'
 
 android {
-	compileSdkVersion 37
+	namespace 'com.badlogic.gdx.controllers.test'
+
+	compileSdk 36
 	sourceSets {
 		main {
 			manifest.srcFile 'AndroidManifest.xml'
@@ -13,7 +15,7 @@ android {
 			jniLibs.srcDirs = ['libs']
 		}
 	}
-	packagingOptions {
+	packaging {
 		// Preventing from license violations (more or less):
 		pickFirst 'META-INF/LICENSE.txt'
 		pickFirst 'META-INF/LICENSE'
@@ -30,8 +32,8 @@ android {
 	}
 	defaultConfig {
 		applicationId 'com.badlogic.gdx.controllers.test'
-		minSdkVersion 24
-		targetSdkVersion 37
+		minSdk 24
+		targetSdk 36
 		versionCode 1
 		versionName "1.0"
 	}
