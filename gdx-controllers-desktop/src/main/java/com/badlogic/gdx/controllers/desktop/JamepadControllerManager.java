@@ -4,7 +4,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.controllers.AbstractControllerManager;
 import com.badlogic.gdx.controllers.Controller;
 import com.badlogic.gdx.controllers.ControllerListener;
-import com.badlogic.gdx.controllers.desktop.support.CompositeControllerListener;
 import com.badlogic.gdx.controllers.desktop.support.JamepadControllerMonitor;
 import com.badlogic.gdx.controllers.desktop.support.JamepadShutdownHook;
 import com.badlogic.gdx.utils.Array;
@@ -20,10 +19,10 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
     private static com.studiohartman.jamepad.ControllerManager controllerManager;
     private static JamepadShutdownHook shutdownHook;
 
-    private final CompositeControllerListener compositeListener = new CompositeControllerListener();
+    private final Array<ControllerListener> listeners = new Array<ControllerListener>();
 
     public JamepadControllerManager() {
-        compositeListener.addListener(new ManageControllers());
+        listeners.add(new ManageControllers());
 
         if (!nativeLibInitialized) {
             if (jamepadConfiguration == null) {
@@ -33,7 +32,7 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
             controllerManager = new com.studiohartman.jamepad.ControllerManager(jamepadConfiguration);
             controllerManager.initSDLGamepad();
 
-            JamepadControllerMonitor monitor = new JamepadControllerMonitor(controllerManager, compositeListener);
+            JamepadControllerMonitor monitor = new JamepadControllerMonitor(controllerManager, listeners);
             monitor.start();
 
             shutdownHook = new JamepadShutdownHook(controllerManager, monitor);
@@ -45,25 +44,29 @@ public class JamepadControllerManager extends AbstractControllerManager implemen
 
     @Override
     public void addListener(ControllerListener listener) {
-        compositeListener.addListener(listener);
+        synchronized (listeners) {
+            listeners.add(listener);
+        }
     }
 
     @Override
     public void removeListener(ControllerListener listener) {
-        compositeListener.removeListener(listener);
+        synchronized (listeners) {
+            listeners.removeValue(listener, true);
+        }
     }
 
     @Override
     public Array<ControllerListener> getListeners() {
-        Array<ControllerListener> array = new Array<>();
-        array.add(compositeListener);
-        return array;
+        return listeners;
     }
 
     @Override
     public void clearListeners() {
-        compositeListener.clear();
-        compositeListener.addListener(new ManageControllers());
+        synchronized (listeners) {
+            listeners.clear();
+            listeners.add(new ManageControllers());
+        }
     }
 
     /**

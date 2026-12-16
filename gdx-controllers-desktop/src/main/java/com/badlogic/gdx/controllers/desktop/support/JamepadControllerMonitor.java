@@ -23,18 +23,13 @@ public class JamepadControllerMonitor implements Runnable {
     private static final long POLL_SLEEP_MS = 16L;
 
     private final ControllerManager controllerManager;
-    private final ControllerListener listener;
+    private final Array<ControllerListener> managerListeners;
     private final ControllerEventQueue eventQueue = new ControllerEventQueue();
     private final ControllerEventQueue.ControllerEventConsumer eventConsumer
         = new ControllerEventQueue.ControllerEventConsumer() {
             @Override
             public void consume(ControllerEvent event) {
-                JamepadController controller = (JamepadController)event.controller;
-                forward(listener, controller, event);
-                Array<ControllerListener> controllerListeners = controller.getListeners();
-                for (int i = 0; i < controllerListeners.size; i++) {
-                    forward(controllerListeners.get(i), controller, event);
-                }
+                dispatch(event);
             }
         };
     private final IntMap<Tuple> indexToController
@@ -47,9 +42,9 @@ public class JamepadControllerMonitor implements Runnable {
     private final AtomicBoolean pendingReconcile = new AtomicBoolean();
     private Thread pollingThread;
 
-    public JamepadControllerMonitor(ControllerManager controllerManager, ControllerListener listener) {
+    public JamepadControllerMonitor(ControllerManager controllerManager, Array<ControllerListener> managerListeners) {
         this.controllerManager = controllerManager;
-        this.listener = listener;
+        this.managerListeners = managerListeners;
 
         reconcileControllers();
         // Events queued during the initial reconcile are delivered now, so getControllers() is filled in before the first frame.
@@ -126,23 +121,67 @@ public class JamepadControllerMonitor implements Runnable {
         }
     }
 
-    /** Forwards a queued event to one listener. The manager's listener sees hotplug and state events before a controller's own. */
-    private static void forward(ControllerListener listener, JamepadController controller, ControllerEvent event) {
+    /**
+     * Forwards a queued event to the manager's listeners, then to the listeners registered on the controller itself. Within each
+     * group, a callback returning {@code true} ends the loop, matching the other backends.
+     */
+    private void dispatch(ControllerEvent event) {
+        JamepadController controller = (JamepadController)event.controller;
         switch (event.type) {
             case ControllerEvent.CONNECTED:
-                listener.connected(controller);
+                synchronized (managerListeners) {
+                    for (int i = 0; i < managerListeners.size; i++) {
+                        managerListeners.get(i).connected(controller);
+                    }
+                }
+                Array<ControllerListener> own = controller.getListeners();
+                for (int i = 0; i < own.size; i++) {
+                    own.get(i).connected(controller);
+                }
                 break;
             case ControllerEvent.DISCONNECTED:
-                listener.disconnected(controller);
+                synchronized (managerListeners) {
+                    for (int i = 0; i < managerListeners.size; i++) {
+                        managerListeners.get(i).disconnected(controller);
+                    }
+                }
+                own = controller.getListeners();
+                for (int i = 0; i < own.size; i++) {
+                    own.get(i).disconnected(controller);
+                }
                 break;
             case ControllerEvent.BUTTON_DOWN:
-                listener.buttonDown(controller, event.code);
+                synchronized (managerListeners) {
+                    for (int i = 0; i < managerListeners.size; i++) {
+                        if (managerListeners.get(i).buttonDown(controller, event.code)) break;
+                    }
+                }
+                own = controller.getListeners();
+                for (int i = 0; i < own.size; i++) {
+                    if (own.get(i).buttonDown(controller, event.code)) break;
+                }
                 break;
             case ControllerEvent.BUTTON_UP:
-                listener.buttonUp(controller, event.code);
+                synchronized (managerListeners) {
+                    for (int i = 0; i < managerListeners.size; i++) {
+                        if (managerListeners.get(i).buttonUp(controller, event.code)) break;
+                    }
+                }
+                own = controller.getListeners();
+                for (int i = 0; i < own.size; i++) {
+                    if (own.get(i).buttonUp(controller, event.code)) break;
+                }
                 break;
             case ControllerEvent.AXIS:
-                listener.axisMoved(controller, event.code, event.amount);
+                synchronized (managerListeners) {
+                    for (int i = 0; i < managerListeners.size; i++) {
+                        if (managerListeners.get(i).axisMoved(controller, event.code, event.amount)) break;
+                    }
+                }
+                own = controller.getListeners();
+                for (int i = 0; i < own.size; i++) {
+                    if (own.get(i).axisMoved(controller, event.code, event.amount)) break;
+                }
                 break;
             default:
         }
