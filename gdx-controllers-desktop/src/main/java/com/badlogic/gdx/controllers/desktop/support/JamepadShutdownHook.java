@@ -13,12 +13,6 @@ public class JamepadShutdownHook implements LifecycleListener {
         this.monitor = monitor;
     }
 
-    /** @deprecated the polling monitor is owned by {@code JamepadControllerManager}, so pass it in. */
-    @Deprecated
-    public JamepadShutdownHook(ControllerManager controllerManager) {
-        this(controllerManager, null);
-    }
-
     @Override
     public void pause() {
 
@@ -39,9 +33,7 @@ public class JamepadShutdownHook implements LifecycleListener {
             disposed = true;
         }
 
-        if (monitor != null) {
-            monitor.stop();
-        }
+        monitor.stop();
         // Under the native lock, so quitting SDL never overlaps the polling thread's last ControllerManager.update().
         synchronized (JamepadController.NATIVE_LOCK) {
             controllerManager.quitSDLGamepad();
