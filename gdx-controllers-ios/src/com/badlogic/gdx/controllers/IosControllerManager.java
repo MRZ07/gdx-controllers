@@ -36,7 +36,8 @@ public class IosControllerManager extends AbstractControllerManager {
 						public void consume(ControllerEvent event) {
 							switch (event.type) {
 								case ControllerEvent.CONNECTED:
-									controllers.add(event.controller);
+									// The controller is added synchronously when the notification arrives, so the list the hotplug
+									// callbacks inspect is never stale. Only the listener dispatch is deferred.
 									synchronized (listeners) {
 										for (ControllerListener listener : listeners) {
 											listener.connected(event.controller);
@@ -45,7 +46,6 @@ public class IosControllerManager extends AbstractControllerManager {
 									break;
 								case ControllerEvent.DISCONNECTED:
 									IosController oldReference = (IosController)event.controller;
-									controllers.removeValue(oldReference, true);
 									synchronized (listeners) {
 										for (ControllerListener listener : listeners) {
 											listener.disconnected(oldReference);
@@ -88,6 +88,7 @@ public class IosControllerManager extends AbstractControllerManager {
 			Gdx.app.log("Controllers", "iCade key was pressed, adding iCade controller.");
 
 			iCadeController = new ICadeController();
+			controllers.add(iCadeController);
 
 			synchronized (dispatchLock) {
 				eventQueue.enqueueConnected(iCadeController);
@@ -155,6 +156,7 @@ public class IosControllerManager extends AbstractControllerManager {
 
 		if (!alreadyInList) {
 			IosController iosController = new IosController(gcController);
+			controllers.add(iosController);
 
 			synchronized (dispatchLock) {
 				eventQueue.enqueueConnected(iosController);
@@ -171,6 +173,9 @@ public class IosControllerManager extends AbstractControllerManager {
 		}
 
 		if (oldReference != null) {
+			// Removed synchronously, so a repeated disconnect cannot be queued for a controller that is already gone.
+			controllers.removeValue(oldReference, true);
+
 			synchronized (dispatchLock) {
 				eventQueue.enqueueDisconnected(oldReference);
 			}
