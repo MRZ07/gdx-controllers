@@ -61,22 +61,104 @@ public class ControllerEventQueueTest {
         assertEvent(events.get(1), ControllerEvent.AXIS, controller, 2, -0.25f);
     }
 
+    @Test
+    public void throwingConsumerDiscardsBatchAndPropagates() {
+        final ControllerEventQueue queue = new ControllerEventQueue();
+        Controller controller = new StubController("pad-1");
+        queue.enqueueConnected(controller);
+        queue.enqueueButtonDown(controller, 4, 1f);
+
+        final int[] consumed = {0};
+        try {
+            queue.drain(new ControllerEventQueue.ControllerEventConsumer() {
+                @Override
+                public void consume(ControllerEvent event) {
+                    consumed[0]++;
+                    throw new IllegalStateException("listener failed");
+                }
+            });
+            Assert.fail("the consumer's exception should reach the caller");
+        } catch (IllegalStateException expected) {
+            Assert.assertEquals("listener failed", expected.getMessage());
+        }
+
+        Assert.assertEquals(1, consumed[0]);
+        // The remaining events of the batch are dropped instead of being forwarded a second time.
+        Assert.assertEquals(0, drain(queue).size());
+    }
+
+    @Test
+    public void eventsEnqueuedWhileDrainingAreDeliveredByTheNextDrain() {
+        final ControllerEventQueue queue = new ControllerEventQueue();
+        final Controller controller = new StubController("pad-1");
+        final List<EventSnapshot> firstDrain = new ArrayList<EventSnapshot>();
+
+        queue.enqueueConnected(controller);
+        queue.drain(new ControllerEventQueue.ControllerEventConsumer() {
+            @Override
+            public void consume(ControllerEvent event) {
+                firstDrain.add(snapshot(event));
+                queue.enqueueDisconnected(controller);
+            }
+        });
+
+        Assert.assertEquals(1, firstDrain.size());
+        Assert.assertEquals(ControllerEvent.CONNECTED, firstDrain.get(0).type);
+
+        List<EventSnapshot> secondDrain = drain(queue);
+        Assert.assertEquals(1, secondDrain.size());
+        Assert.assertEquals(ControllerEvent.DISCONNECTED, secondDrain.get(0).type);
+    }
+
+    @Test
+    public void nestedDrainKeepsTheOuterBatchIntact() {
+        final ControllerEventQueue queue = new ControllerEventQueue();
+        final Controller controller = new StubController("pad-1");
+        final List<EventSnapshot> outer = new ArrayList<EventSnapshot>();
+        final List<EventSnapshot> inner = new ArrayList<EventSnapshot>();
+
+        queue.enqueueConnected(controller);
+        queue.enqueueButtonDown(controller, 4, 1f);
+        queue.drain(new ControllerEventQueue.ControllerEventConsumer() {
+            @Override
+            public void consume(ControllerEvent event) {
+                outer.add(snapshot(event));
+                if (event.type == ControllerEvent.CONNECTED) {
+                    queue.enqueueAxis(controller, 0, 0.5f);
+                    inner.addAll(drain(queue));
+                }
+            }
+        });
+
+        // The drain started by the consumer must not overwrite or recycle the batch its caller is still dispatching.
+        Assert.assertEquals(2, outer.size());
+        Assert.assertEquals(ControllerEvent.CONNECTED, outer.get(0).type);
+        Assert.assertEquals(ControllerEvent.BUTTON_DOWN, outer.get(1).type);
+        Assert.assertEquals(1, inner.size());
+        assertEvent(inner.get(0), ControllerEvent.AXIS, controller, 0, 0.5f);
+        Assert.assertEquals(0, drain(queue).size());
+    }
+
     private static List<EventSnapshot> drain(ControllerEventQueue queue) {
         final List<EventSnapshot> snapshots = new ArrayList<EventSnapshot>();
 
         queue.drain(new ControllerEventQueue.ControllerEventConsumer() {
             @Override
             public void consume(ControllerEvent event) {
-                EventSnapshot snapshot = new EventSnapshot();
-                snapshot.type = event.type;
-                snapshot.controller = event.controller;
-                snapshot.code = event.code;
-                snapshot.amount = event.amount;
-                snapshots.add(snapshot);
+                snapshots.add(snapshot(event));
             }
         });
 
         return snapshots;
+    }
+
+    private static EventSnapshot snapshot(ControllerEvent event) {
+        EventSnapshot snapshot = new EventSnapshot();
+        snapshot.type = event.type;
+        snapshot.controller = event.controller;
+        snapshot.code = event.code;
+        snapshot.amount = event.amount;
+        return snapshot;
     }
 
     private static void assertEvent(EventSnapshot event, int type, Controller controller, int code, float amount) {
