@@ -43,7 +43,7 @@ public class GwtControllers extends AbstractControllerManager implements Gamepad
 		setupEventQueue();
 	}
 
-	public void setupEventQueue () {
+	private void setupEventQueue () {
 		new Runnable() {
 			@SuppressWarnings("synthetic-access")
 			@Override
@@ -138,7 +138,7 @@ public class GwtControllers extends AbstractControllerManager implements Gamepad
 		GwtController controller = controllerMap.remove(index);
 		if (controller != null) {
 			synchronized (dispatchLock) {
-			    controller.connected = false;
+				controller.connected = false;
 				eventQueue.enqueueDisconnected(controller);
 			}
 		}
@@ -182,8 +182,10 @@ public class GwtControllers extends AbstractControllerManager implements Gamepad
 
 	@Override
 	public void clearListeners () {
-		listeners.clear();
-		listeners.add(new ManageCurrentControllerListener());
+		synchronized (dispatchLock) {
+			listeners.clear();
+			listeners.add(new ManageCurrentControllerListener());
+		}
 	}
 
 	@Override
