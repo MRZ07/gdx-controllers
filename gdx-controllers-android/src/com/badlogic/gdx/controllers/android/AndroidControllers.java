@@ -133,79 +133,76 @@ public class AndroidControllers extends AbstractControllerManager implements Lif
 		if((motionEvent.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) == 0) return false;
 		AndroidController controller = controllerMap.get(motionEvent.getDeviceId());
 		if(controller != null) {
-				synchronized(dispatchLock) {
-					if (controller.hasPovAxis()) {
-						float povX = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_X);
-						float povY = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_Y);
-						// map axis movement to dpad buttons
-						if (povX != controller.povX) {
-							if (controller.povX == 1f) {
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_RIGHT, 0f);
-							} else if (controller.povX == -1f) {
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_LEFT, 0f);
-							}
-
-							if (povX == 1f) {
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_RIGHT, 1f);
-							} else if (povX == -1f) {
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_LEFT, 1f);
-							}
-							controller.povX = povX;
+			synchronized(dispatchLock) {
+				if (controller.hasPovAxis()) {
+					float povX = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_X);
+					float povY = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_Y);
+					// map axis movement to dpad buttons
+					if (povX != controller.povX) {
+						if (controller.povX == 1f) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_RIGHT, 0f);
+						} else if (controller.povX == -1f) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_LEFT, 0f);
 						}
 
-						if (povY != controller.povY) {
-							if (controller.povY == 1f) {
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_DOWN, 0f);
-							} else if (controller.povY == -1f) {
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_UP, 0f);
-							}
+						if (povX == 1f) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_RIGHT, 1f);
+						} else if (povX == -1f) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_LEFT, 1f);
+						}
+						controller.povX = povX;
+					}
 
-							if (povY == 1f) {
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_DOWN, 1f);
-							} else if (povY == -1f) {
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_UP, 1f);
-							}
-							controller.povY = povY;
+					if (povY != controller.povY) {
+						if (controller.povY == 1f) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_DOWN, 0f);
+						} else if (controller.povY == -1f) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_DPAD_UP, 0f);
+						}
 
+						if (povY == 1f) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_DOWN, 1f);
+						} else if (povY == -1f) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_DPAD_UP, 1f);
+						}
+						controller.povY = povY;
 					}
 				}
 
-					if (controller.hasTriggerAxis()){
-						float lTrigger = motionEvent.getAxisValue(MotionEvent.AXIS_LTRIGGER);
-						float rTrigger = motionEvent.getAxisValue(MotionEvent.AXIS_RTRIGGER);
-						//map axis movement to trigger buttons
-						if (lTrigger != controller.lTrigger){
-							if (lTrigger == 1){
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_BUTTON_L2, 1f);
-							} else if (lTrigger == 0){
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_BUTTON_L2, 0f);
-							}
-							controller.lTrigger = lTrigger;
-
+				if (controller.hasTriggerAxis()) {
+					float lTrigger = motionEvent.getAxisValue(MotionEvent.AXIS_LTRIGGER);
+					float rTrigger = motionEvent.getAxisValue(MotionEvent.AXIS_RTRIGGER);
+					//map axis movement to trigger buttons
+					if (lTrigger != controller.lTrigger) {
+						if (lTrigger == 1) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_BUTTON_L2, 1f);
+						} else if (lTrigger == 0) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_BUTTON_L2, 0f);
+						}
+						controller.lTrigger = lTrigger;
 					}
 
-						if (rTrigger != controller.rTrigger){
-							if (rTrigger == 1){
-								eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_BUTTON_R2, 1f);
-							} else if (rTrigger == 0){
-								eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_BUTTON_R2, 0f);
-							}
-							controller.rTrigger = rTrigger;
-
+					if (rTrigger != controller.rTrigger) {
+						if (rTrigger == 1) {
+							eventQueue.enqueueButtonDown(controller, KeyEvent.KEYCODE_BUTTON_R2, 1f);
+						} else if (rTrigger == 0) {
+							eventQueue.enqueueButtonUp(controller, KeyEvent.KEYCODE_BUTTON_R2, 0f);
+						}
+						controller.rTrigger = rTrigger;
 					}
 				}
 
-					int axisIndex = 0;
-            	for (int axisId: controller.axesIds) {
-						float axisValue = motionEvent.getAxisValue(axisId);
-						if(controller.getAxis(axisIndex) == axisValue) {
-							axisIndex++;
-							continue;
-						}
-						eventQueue.enqueueAxis(controller, axisIndex, axisValue);
+				int axisIndex = 0;
+				for (int axisId : controller.axesIds) {
+					float axisValue = motionEvent.getAxisValue(axisId);
+					if(controller.getAxis(axisIndex) == axisValue) {
 						axisIndex++;
+						continue;
 					}
+					eventQueue.enqueueAxis(controller, axisIndex, axisValue);
+					axisIndex++;
 				}
+			}
 			return true;
 		}
 		return false;
@@ -329,8 +326,10 @@ public class AndroidControllers extends AbstractControllerManager implements Lif
 
 	@Override
 	public void clearListeners () {
-		listeners.clear();
-		listeners.add(new ManageCurrentControllerListener());
+		synchronized(dispatchLock) {
+			listeners.clear();
+			listeners.add(new ManageCurrentControllerListener());
+		}
 	}
 
 	@Override
