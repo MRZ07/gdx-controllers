@@ -2,9 +2,11 @@ package com.badlogic.gdx.controllers.desktop.support;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.controllers.ControllerListener;
+import com.badlogic.gdx.controllers.desktop.JamepadControllerManager;
+import com.badlogic.gdx.controllers.event.ControllerEvent;
+import com.badlogic.gdx.controllers.event.ControllerEventQueue;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntMap;
-import com.badlogic.gdx.controllers.desktop.JamepadControllerManager;
 import com.studiohartman.jamepad.ControllerIndex;
 import com.studiohartman.jamepad.ControllerManager;
 import com.studiohartman.jamepad.ControllerUnpluggedException;
@@ -22,6 +24,19 @@ public class JamepadControllerMonitor implements Runnable {
 
     private final ControllerManager controllerManager;
     private final ControllerListener listener;
+    private final ControllerEventQueue eventQueue = new ControllerEventQueue();
+    private final ControllerEventQueue.ControllerEventConsumer eventConsumer
+        = new ControllerEventQueue.ControllerEventConsumer() {
+            @Override
+            public void consume(ControllerEvent event) {
+                JamepadController controller = (JamepadController)event.controller;
+                forward(listener, controller, event);
+                Array<ControllerListener> controllerListeners = controller.getListeners();
+                for (int i = 0; i < controllerListeners.size; i++) {
+                    forward(controllerListeners.get(i), controller, event);
+                }
+            }
+        };
     private final IntMap<Tuple> indexToController
         = new IntMap<>(JamepadControllerManager.jamepadConfiguration.maxNumControllers);
     // temporary array for delaying connect messages
@@ -37,6 +52,8 @@ public class JamepadControllerMonitor implements Runnable {
         this.listener = listener;
 
         reconcileControllers();
+        // Events queued during the initial reconcile are delivered now, so getControllers() is filled in before the first frame.
+        eventQueue.drain(eventConsumer);
     }
 
     public void start() {
@@ -101,8 +118,33 @@ public class JamepadControllerMonitor implements Runnable {
 
         update();
 
+        // Dispatched after the state has been polled, so every event of this frame reaches the listeners together.
+        eventQueue.drain(eventConsumer);
+
         if (running) {
             Gdx.app.postRunnable(this);
+        }
+    }
+
+    /** Forwards a queued event to one listener. The manager's listener sees hotplug and state events before a controller's own. */
+    private static void forward(ControllerListener listener, JamepadController controller, ControllerEvent event) {
+        switch (event.type) {
+            case ControllerEvent.CONNECTED:
+                listener.connected(controller);
+                break;
+            case ControllerEvent.DISCONNECTED:
+                listener.disconnected(controller);
+                break;
+            case ControllerEvent.BUTTON_DOWN:
+                listener.buttonDown(controller, event.code);
+                break;
+            case ControllerEvent.BUTTON_UP:
+                listener.buttonUp(controller, event.code);
+                break;
+            case ControllerEvent.AXIS:
+                listener.axisMoved(controller, event.code, event.amount);
+                break;
+            default:
         }
     }
 
@@ -152,10 +194,9 @@ public class JamepadControllerMonitor implements Runnable {
             }
         }
 
-        // Set up listeners for new controllers and send connect messages.
-        for (JamepadController controller: connectedControllers) {
-            controller.addListener(listener);
-            listener.connected(controller);
+        // Queue connect messages; they are forwarded to the listeners with the rest of the frame's events.
+        for (JamepadController controller : connectedControllers) {
+            eventQueue.enqueueConnected(controller);
         }
     }
 
@@ -178,7 +219,7 @@ public class JamepadControllerMonitor implements Runnable {
 
         public Tuple(ControllerIndex index) {
             this.index = index;
-            this.controller = new JamepadController(index);
+            this.controller = new JamepadController(index, eventQueue);
         }
     }
 }

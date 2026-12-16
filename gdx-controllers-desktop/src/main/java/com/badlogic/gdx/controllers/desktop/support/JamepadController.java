@@ -4,6 +4,8 @@ import com.badlogic.gdx.controllers.Controller;
 import com.badlogic.gdx.controllers.ControllerListener;
 import com.badlogic.gdx.controllers.ControllerMapping;
 import com.badlogic.gdx.controllers.ControllerPowerLevel;
+import com.badlogic.gdx.controllers.event.ControllerEventQueue;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntFloatMap;
 import com.badlogic.gdx.utils.IntMap;
 import com.badlogic.gdx.utils.Logger;
@@ -40,7 +42,8 @@ public class JamepadController implements Controller {
         }
     }
 
-    private final CompositeControllerListener compositeControllerListener = new CompositeControllerListener();
+    private final ControllerEventQueue eventQueue;
+    private final Array<ControllerListener> listeners = new Array<ControllerListener>();
     private final IntMap<Boolean> buttonState = new IntMap<>();
     private final IntFloatMap axisState = new IntFloatMap();
     private final String uuid;
@@ -52,8 +55,9 @@ public class JamepadController implements Controller {
     private int axisCount = -1;
     private int maxButtonIndex = -1;
 
-    public JamepadController(ControllerIndex controllerIndex) {
+    public JamepadController(ControllerIndex controllerIndex, ControllerEventQueue eventQueue) {
         this.controllerIndex = controllerIndex;
+        this.eventQueue = eventQueue;
         this.uuid = UUID.randomUUID().toString();
         this.name = getInitialName();
         initializeState();
@@ -111,25 +115,36 @@ public class JamepadController implements Controller {
     }
 
     public void setDisconnected() {
+        boolean newlyDisconnected = false;
         synchronized (NATIVE_LOCK) {
             if (connected) {
                 connected = false;
+                newlyDisconnected = true;
                 if (controllerIndex != null) {
                     logger.info("Failed querying controller at index: " + controllerIndex.getIndex());
                 }
-                compositeControllerListener.disconnected(this);
             }
+        }
+
+        if (newlyDisconnected) {
+            // Queued instead of dispatched, so listeners never run while the native lock is held.
+            eventQueue.enqueueDisconnected(this);
         }
     }
 
     @Override
     public void addListener(ControllerListener listener) {
-        compositeControllerListener.addListener(listener);
+        listeners.add(listener);
     }
 
     @Override
     public void removeListener(ControllerListener listener) {
-        compositeControllerListener.removeListener(listener);
+        listeners.removeValue(listener, true);
+    }
+
+    /** The listeners registered on this controller; the manager forwards queued events to them. */
+    public Array<ControllerListener> getListeners() {
+        return listeners;
     }
 
     public boolean update() {
@@ -155,7 +170,7 @@ public class JamepadController implements Controller {
                 if (logger.getLevel() == Logger.DEBUG) {
                     logger.debug("Axis [" + id + " - " + toAxis(id) + "] moved [" + value + "]");
                 }
-                compositeControllerListener.axisMoved(this, id, value);
+                eventQueue.enqueueAxis(this, id, value);
             }
             axisState.put(id, value);
         }
@@ -168,9 +183,9 @@ public class JamepadController implements Controller {
             boolean pressed = getButton(id);
             if (pressed != buttonState.get(id)) {
                 if (pressed) {
-                    compositeControllerListener.buttonDown(this, id);
+                    eventQueue.enqueueButtonDown(this, id, 1f);
                 } else {
-                    compositeControllerListener.buttonUp(this, id);
+                    eventQueue.enqueueButtonUp(this, id, 0f);
                 }
 
                 if (logger.getLevel() == Logger.DEBUG) {
